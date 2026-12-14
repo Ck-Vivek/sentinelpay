@@ -1,8 +1,10 @@
+from __future__ import annotations
+
 import json
 import os
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Dict, Optional, Set
 
 
 class InMemoryRedisFallback:
@@ -80,7 +82,7 @@ class InMemoryRedisFallback:
         with self._lock:
             return len(self._sets.get(key, set()))
 
-    def smembers(self, key: str) -> set[str]:
+    def smembers(self, key: str) -> Set[str]:
         with self._lock:
             return set(self._sets.get(key, set()))
 
