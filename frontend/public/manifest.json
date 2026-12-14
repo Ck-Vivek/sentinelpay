@@ -1,35 +1,25 @@
 {
-  "name": "SentinelPay",
+  "name": "SentinelPay UPI",
   "short_name": "SentinelPay",
-  "description": "AI-Powered Pre-Settlement Fraud Detection & Zero Double-Charge UPI Platform",
+  "description": "Real-time UPI fraud detection & zero double-charge payment platform",
   "start_url": "/app",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#EEF2F6",
-  "theme_color": "#0F172A",
-  "orientation": "portrait-primary",
+  "theme_color": "#10B981",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
-  ],
-  "categories": ["finance", "security"],
-  "shortcuts": [
-    {
-      "name": "Scan QR",
-      "short_name": "Scan",
-      "description": "Scan QR code to pay",
-      "url": "/app/scan",
-      "icons": [{ "src": "/icon.svg", "sizes": "any" }]
+      "src": "/brand-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "name": "History",
-      "short_name": "History",
-      "description": "View transaction history",
-      "url": "/app/history",
-      "icons": [{ "src": "/icon.svg", "sizes": "any" }]
+      "src": "/brand-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
