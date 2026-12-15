@@ -75,7 +75,7 @@ class FraudFeedbackRequest(BaseModel):
 class AuthLoginRequest(BaseModel):
     email: str
     password: str
-    device_id: str
+    device_id: str = "SP-DEV-WEB"
     device_name: str = "Web Browser"
     user_agent: str = ""
     city: str = "Bengaluru"
@@ -533,7 +533,7 @@ def _serialize_auth_session(s: AuthSession) -> dict:
 
 @router.post("/auth/login")
 def auth_login(req: AuthLoginRequest, db: Session = Depends(get_db)):
-    if req.email.strip().lower() != DEMO_EMAIL or req.password != DEMO_PASSWORD:
+    if req.email.strip().lower() != DEMO_EMAIL or req.password.strip() != DEMO_PASSWORD:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     now_utc = datetime.now(timezone.utc)

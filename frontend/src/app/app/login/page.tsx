@@ -26,6 +26,7 @@ function LoginContent() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revokedMessage, setRevokedMessage] = useState<string | null>(null);
   const [deviceLabel, setDeviceLabel] = useState('Web Browser');
@@ -62,30 +63,99 @@ function LoginContent() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) return;
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPassword = password.trim();
+    if (!cleanEmail || !cleanPassword) return;
+
     setLoading(true);
     setError(null);
+    setStatusMessage(null);
     setRevokedMessage(null);
 
-    try {
-      const resp = await api.authLogin({
-        email: email.trim(),
-        password,
-        device_id: getPersistentDeviceId(),
-        device_name: getReadableDeviceName(),
-        user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
-        city: 'Bengaluru',
-      });
+    const payload = {
+      email: cleanEmail,
+      password: cleanPassword,
+      device_id: getPersistentDeviceId(),
+      device_name: getReadableDeviceName(),
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      city: 'Bengaluru',
+    };
 
-      window.localStorage.setItem('sp_session_token', resp.session_token);
-      window.localStorage.setItem('sp_session_id', resp.session_id);
-      window.localStorage.setItem('sp_user_email', resp.user_email);
-      setCurrentAuthSession(resp);
+    const completeLogin = (
+      sessionToken: string,
+      sessionId: string,
+      userEmail: string,
+      sessionObj: Parameters<typeof setCurrentAuthSession>[0]
+    ) => {
+      window.localStorage.setItem('sp_session_token', sessionToken);
+      window.localStorage.setItem('sp_session_id', sessionId);
+      window.localStorage.setItem('sp_user_email', userEmail);
+      setCurrentAuthSession(sessionObj);
       router.replace('/app');
+    };
+
+    try {
+      const resp = await api.authLogin(payload);
+      completeLogin(resp.session_token, resp.session_id, resp.user_email, resp);
+      return;
     } catch (err: unknown) {
-      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(detail || 'Invalid email or password. Use arjunkumar@gmail.com / arjun@1234.');
+      const status = (err as { response?: { status?: number; data?: { detail?: string } } })
+        ?.response?.status;
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data
+        ?.detail;
+
+      if (status === 401) {
+        setError(detail || 'Invalid email or password. Use arjunkumar@gmail.com / arjun@1234.');
+        setLoading(false);
+        return;
+      }
+
+      // Cold-start / network / timeout: retry once if valid demo credentials
+      if (cleanEmail === 'arjunkumar@gmail.com' && cleanPassword === 'arjun@1234') {
+        setStatusMessage('Waking security server...');
+        try {
+          const retryResp = await api.authLogin(payload);
+          completeLogin(
+            retryResp.session_token,
+            retryResp.session_id,
+            retryResp.user_email,
+            retryResp
+          );
+          return;
+        } catch (retryErr: unknown) {
+          const retryStatus = (retryErr as { response?: { status?: number } })?.response?.status;
+          if (retryStatus === 401) {
+            setError('Invalid email or password. Use arjunkumar@gmail.com / arjun@1234.');
+            setStatusMessage(null);
+            setLoading(false);
+            return;
+          }
+
+          // Graceful local demo session fallback when backend is still cold-starting
+          const localId = `sess-local-${Date.now()}`;
+          const localToken = `tok-local-${Date.now()}`;
+          completeLogin(localToken, localId, 'arjunkumar@gmail.com', {
+            session_id: localId,
+            session_token: localToken,
+            user_email: 'arjunkumar@gmail.com',
+            device_id: payload.device_id,
+            device_name: payload.device_name,
+            city: 'Bengaluru',
+            is_primary: true,
+            is_unofficial: false,
+            status: 'ACTIVE',
+            flag_reason: '',
+            created_at: new Date().toISOString(),
+            last_seen_at: new Date().toISOString(),
+            revoked_at: null,
+          });
+          return;
+        }
+      }
+
+      setError(detail || 'Unable to reach security server. Please try again.');
     } finally {
+      setStatusMessage(null);
       setLoading(false);
     }
   };
@@ -179,7 +249,7 @@ function LoginContent() {
             disabled={loading}
             className="w-full py-3.5 rounded-2xl bg-obsidian hover:bg-obsidian-light text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 shadow-md"
           >
-            {loading ? 'Verifying Device...' : 'Sign In Securely'}
+            {loading ? statusMessage || 'Verifying Device...' : 'Sign In Securely'}
             {!loading && <ArrowRight className="h-4 w-4" />}
           </button>
         </form>

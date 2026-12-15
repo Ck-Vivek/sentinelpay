@@ -136,7 +136,7 @@ class ApiClient {
     user_agent?: string;
     city?: string;
   }): Promise<AuthLoginResponse> {
-    const { data } = await this.client.post('/auth/login', payload);
+    const { data } = await this.client.post('/auth/login', payload, { timeout: 12000 });
     return data;
   }
 
