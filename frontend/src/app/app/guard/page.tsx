@@ -197,7 +197,7 @@ export default function GuardPage() {
     setSuspectId('');
     setFraudNotes('');
     setSubmittingFeedback(false);
-    setFeedbackToast('Thanks for submitting this feedback! Saved for AI model training.');
+    setFeedbackToast('Thanks for submitting this feedback! Stored for future ML model retraining.');
     setTimeout(() => setFeedbackToast(null), 5000);
   };
 
@@ -353,7 +353,7 @@ export default function GuardPage() {
                         </span>
                         <div className="flex items-center gap-1.5">
                           <Badge variant={isBlocked ? 'crimson' : 'amber'} size="sm">
-                            {isBlocked ? 'Stopped' : 'Held'}
+                            {isBlocked ? 'Declined / Blocked' : 'Challenged'}
                           </Badge>
                           <Badge variant={isBlocked ? 'crimson' : 'amber'} size="sm" className="font-mono">
                             {tx.risk_score.toFixed(2)}
@@ -456,7 +456,7 @@ export default function GuardPage() {
           {allFeedback.length > 0 && (
             <div className="card p-3.5 space-y-2 bg-slate-50/80">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Submitted Signals for AI Retraining ({allFeedback.length})
+                Stored for Future ML Model Retraining ({allFeedback.length})
               </p>
               <div className="space-y-1.5">
                 {allFeedback.slice(0, 4).map((fb) => (
@@ -540,7 +540,7 @@ export default function GuardPage() {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
-                  <Badge variant="emerald" size="sm">Verified Safe</Badge>
+                  <Badge variant="emerald" size="sm">Approved • Verified Safe</Badge>
                   <span className="text-[11px] text-slate-500 font-mono tabular-nums">
                     {formatCurrency(person.lastAmount)} •{' '}
                     {new Date(person.lastPaidAt).toLocaleDateString('en-IN', {

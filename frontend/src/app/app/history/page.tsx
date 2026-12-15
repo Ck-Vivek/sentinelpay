@@ -28,6 +28,7 @@ export default function HistoryPage() {
   const { transactions, setTransactions } = useAppStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | 'Paid' | 'Received' | 'Failed/Blocked'>('All');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -181,11 +182,21 @@ export default function HistoryPage() {
               <div key={date} className="space-y-3">
                 <h3 className="text-sm font-semibold text-slate-500 px-2">{date}</h3>
                 <div className="space-y-2">
-                  {groupedTransactions[date].map((tx) => (
+                  {groupedTransactions[date].map((tx) => {
+                    const isExpanded = expandedId === tx.order_id;
+                    const decisionLabel =
+                      tx.decision === 'DECLINE'
+                        ? 'Declined'
+                        : tx.decision === 'CHALLENGE'
+                          ? 'Challenged'
+                          : 'Approved';
+                    return (
                     <div 
                       key={tx.order_id} 
-                      className="card p-3.5 flex items-center gap-3 group"
+                      onClick={() => setExpandedId(isExpanded ? null : tx.order_id)}
+                      className="card p-3.5 space-y-2 group cursor-pointer hover:border-slate-300 transition-colors"
                     >
+                      <div className="flex items-center gap-3">
                       <div className={cn(
                         'p-2.5 rounded-xl flex-shrink-0',
                         tx.decision === 'APPROVE' ? 'bg-emerald-100 text-emerald' :
@@ -230,8 +241,15 @@ export default function HistoryPage() {
                           </div>
                         </div>
                       </div>
+                      </div>
+                      {(isExpanded || tx.decision !== 'APPROVE') && tx.risk_reasons?.length > 0 && (
+                        <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-700">
+                          <span className="font-semibold text-slate-900">{decisionLabel} Reason: </span>
+                          {tx.risk_reasons.join(' • ')}
+                        </div>
+                      )}
                     </div>
-                  ))}
+                  );})}
                 </div>
               </div>
             ))}
