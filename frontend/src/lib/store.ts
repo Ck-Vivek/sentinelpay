@@ -7,6 +7,8 @@ import type {
   UserDevice,
   InitiatePaymentResponse,
   AnalystReview,
+  BlockedVpa,
+  FraudFeedbackEntry,
 } from './types';
 
 const now = Date.now();
@@ -92,12 +94,53 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
   {
     order_id: 'ord-seed-002',
     payment_id: 'pay-seed-002',
+    recipient_upi: 'priya@oksentinel',
+    recipient_name: 'Priya Sharma',
+    category: 'P2P Received',
+    amount: 450.0,
+    status: 'RECEIVED',
+    idempotency_key: 'seed-idem-002',
+    decision: 'APPROVE',
+    risk_score: 0.04,
+    risk_reasons: ['Verified P2P sender', 'Trusted contact'],
+    device_fp: 'FP-882A',
+    ip_address: '103.21.124.18',
+    city: 'Bengaluru',
+    latency_ms: 22,
+    created_at: minsAgo(45),
+    review: null,
+  },
+  {
+    order_id: 'ord-seed-003',
+    payment_id: 'pay-seed-003',
+    recipient_upi: 'refund-helpdesk@okaxis',
+    recipient_name: 'UPI Refund Helpdesk',
+    category: 'Fraud Blocked',
+    amount: 499.0,
+    status: 'FAILED',
+    idempotency_key: 'seed-idem-003',
+    decision: 'DECLINE',
+    risk_score: 0.96,
+    risk_reasons: [
+      'Unverified VPA handle mimicking bank support + anomalous geo-velocity',
+      'Phishing keyword detected in VPA (refund-helpdesk)',
+    ],
+    device_fp: 'FP-UNK-77X',
+    ip_address: '182.73.19.44',
+    city: 'Delhi',
+    latency_ms: 31,
+    created_at: minsAgo(60),
+    review: null,
+  },
+  {
+    order_id: 'ord-seed-004',
+    payment_id: 'pay-seed-004',
     recipient_upi: 'bmrcl@okicici',
     recipient_name: 'Metro Mobility',
     category: 'Transit',
     amount: 120.0,
     status: 'PAID',
-    idempotency_key: 'seed-idem-002',
+    idempotency_key: 'seed-idem-004',
     decision: 'APPROVE',
     risk_score: 0.05,
     risk_reasons: ['Trusted device verified', 'Routine commute merchant'],
@@ -109,14 +152,55 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     review: null,
   },
   {
-    order_id: 'ord-seed-003',
-    payment_id: 'pay-seed-003',
+    order_id: 'ord-seed-005',
+    payment_id: 'pay-seed-005',
+    recipient_upi: 'kyc-verify@ybl',
+    recipient_name: 'KYC Verification Desk',
+    category: 'Fraud Blocked',
+    amount: 350.0,
+    status: 'FAILED',
+    idempotency_key: 'seed-idem-005',
+    decision: 'DECLINE',
+    risk_score: 0.92,
+    risk_reasons: [
+      'Flagged for QR tampering & phishing handle pattern',
+      'Multiple rapid high-risk requests from unrecognized device',
+    ],
+    device_fp: 'FP-WEB-91C',
+    ip_address: '49.36.88.204',
+    city: 'Mumbai',
+    latency_ms: 35,
+    created_at: minsAgo(180),
+    review: null,
+  },
+  {
+    order_id: 'ord-seed-006',
+    payment_id: 'pay-seed-006',
+    recipient_upi: 'rohan@oksentinel',
+    recipient_name: 'Rohan Verma',
+    category: 'P2P Received',
+    amount: 200.0,
+    status: 'RECEIVED',
+    idempotency_key: 'seed-idem-006',
+    decision: 'APPROVE',
+    risk_score: 0.06,
+    risk_reasons: ['Verified P2P sender', 'Trusted contact'],
+    device_fp: 'FP-882A',
+    ip_address: '103.21.124.18',
+    city: 'Bengaluru',
+    latency_ms: 24,
+    created_at: minsAgo(240),
+    review: null,
+  },
+  {
+    order_id: 'ord-seed-007',
+    payment_id: 'pay-seed-007',
     recipient_upi: 'swiggy@okhdfcbank',
     recipient_name: 'Swiggy Instamart',
     category: 'Groceries',
     amount: 245.0,
     status: 'PAID',
-    idempotency_key: 'seed-idem-003',
+    idempotency_key: 'seed-idem-007',
     decision: 'APPROVE',
     risk_score: 0.12,
     risk_reasons: ['Trusted device verified', 'Consistent velocity'],
@@ -128,18 +212,18 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     review: null,
   },
   {
-    order_id: 'ord-seed-004',
-    payment_id: 'pay-seed-004',
+    order_id: 'ord-seed-008',
+    payment_id: 'pay-seed-008',
     recipient_upi: 'croma@okaxis',
     recipient_name: 'Croma Accessories',
     category: 'Electronics',
     amount: 490.0,
     status: 'HELD_FOR_REVIEW',
-    idempotency_key: 'seed-idem-004',
+    idempotency_key: 'seed-idem-008',
     decision: 'CHALLENGE',
     risk_score: 0.58,
     risk_reasons: [
-      'Amount is 3.3x above average spend',
+      'High-value first-time beneficiary spike',
       'Location shift detected (Bengaluru → Delhi)',
     ],
     device_fp: 'FP-882A',
@@ -147,25 +231,6 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     city: 'Delhi',
     latency_ms: 41,
     created_at: yesterdayIso(),
-    review: null,
-  },
-  {
-    order_id: 'ord-seed-005',
-    payment_id: 'pay-seed-005',
-    recipient_upi: 'airtel@okaxis',
-    recipient_name: 'Airtel Prepaid',
-    category: 'Utilities',
-    amount: 299.0,
-    status: 'PAID',
-    idempotency_key: 'seed-idem-005',
-    decision: 'APPROVE',
-    risk_score: 0.09,
-    risk_reasons: ['Trusted device verified', 'Recurring utility biller'],
-    device_fp: 'FP-882A',
-    ip_address: '103.21.124.18',
-    city: 'Bengaluru',
-    latency_ms: 33,
-    created_at: dec10Iso(),
     review: null,
   },
 ];
@@ -218,6 +283,12 @@ interface AppState {
   setIsPolling: (value: boolean) => void;
   pollingOrderId: string | null;
   setPollingOrderId: (id: string | null) => void;
+
+  // Guard: Blocked VPAs & AI Training Feedback
+  blockedVpas: BlockedVpa[];
+  addBlockedVpa: (vpa: BlockedVpa) => void;
+  feedbackList: FraudFeedbackEntry[];
+  addFeedback: (entry: FraudFeedbackEntry) => void;
 
   // Reset
   resetDemoState: () => void;
@@ -338,6 +409,21 @@ export const useAppStore = create<AppState>()(
       pollingOrderId: null,
       setPollingOrderId: (id) => set({ pollingOrderId: id }),
 
+      blockedVpas: [],
+      addBlockedVpa: (vpa) =>
+        set((state) => ({
+          blockedVpas: [
+            vpa,
+            ...state.blockedVpas.filter((b) => b.upi.toLowerCase() !== vpa.upi.toLowerCase()),
+          ],
+        })),
+
+      feedbackList: [],
+      addFeedback: (entry) =>
+        set((state) => ({
+          feedbackList: [entry, ...state.feedbackList],
+        })),
+
       resetDemoState: () =>
         set({
           wallet: INITIAL_WALLET,
@@ -359,6 +445,8 @@ export const useAppStore = create<AppState>()(
       partialize: (state) => ({
         isBalanceRevealed: state.isBalanceRevealed,
         biometricLock: state.biometricLock,
+        blockedVpas: state.blockedVpas,
+        feedbackList: state.feedbackList,
       }),
     }
   )

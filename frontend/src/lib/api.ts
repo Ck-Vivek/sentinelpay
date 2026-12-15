@@ -111,6 +111,20 @@ class ApiClient {
     const { data } = await this.client.post('/resilience/stress-test', {}, { timeout: 15000 });
     return data;
   }
+
+  async submitFeedback(payload: {
+    suspect_identifier: string;
+    category: string;
+    notes: string;
+  }): Promise<{ message: string; entry: unknown }> {
+    const { data } = await this.client.post('/feedback', payload);
+    return data;
+  }
+
+  async getFeedback(): Promise<{ feedback: unknown[]; count: number }> {
+    const { data } = await this.client.get('/feedback');
+    return data;
+  }
 }
 
 export const api = new ApiClient();

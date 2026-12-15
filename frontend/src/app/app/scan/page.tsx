@@ -8,11 +8,14 @@ import {
   Flashlight,
   FlashlightOff,
   ShieldCheck,
+  ShieldAlert,
   CheckCircle2,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import jsQR from 'jsqr';
+import { useAppStore } from '@/lib/store';
 
 interface DecodedUpi {
   upi: string;
@@ -20,19 +23,57 @@ interface DecodedUpi {
   amount?: string;
 }
 
-function parseUpiPayload(raw: string): DecodedUpi | null {
+interface QrVerificationResult {
+  valid: boolean;
+  suspicious: boolean;
+  payload?: DecodedUpi;
+  reason?: string;
+}
+
+const PHISHING_KEYWORDS = [
+  'refund',
+  'kyc',
+  'prize',
+  'lottery',
+  'helpdesk',
+  'support',
+  'verify',
+  'claim',
+  'cashback-win',
+];
+
+function isGibberishHandle(handle: string): boolean {
+  const localPart = handle.split('@')[0] || '';
+  if (localPart.length >= 14 && !/[aeiou]/i.test(localPart)) return true;
+  if (/^[a-z0-9]{16,}$/i.test(localPart) && /\d{5,}/.test(localPart)) return true;
+  return false;
+}
+
+function verifyUpiQrPayload(raw: string): QrVerificationResult {
   const trimmed = raw.trim();
   if (!trimmed.toLowerCase().startsWith('upi://pay')) {
-    return null;
+    return {
+      valid: false,
+      suspicious: false,
+      reason: 'QR code detected, but it is not a valid UPI payment QR (upi://pay?pa=...).',
+    };
   }
 
   try {
     const queryIndex = trimmed.indexOf('?');
-    if (queryIndex === -1) return null;
-    const queryStr = trimmed.slice(queryIndex + 1);
-    const params = new URLSearchParams(queryStr);
-    const pa = params.get('pa')?.trim();
-    if (!pa || !pa.includes('@')) return null;
+    if (queryIndex === -1) {
+      return { valid: false, suspicious: false, reason: 'Malformed UPI QR payload (missing parameters).' };
+    }
+    const params = new URLSearchParams(trimmed.slice(queryIndex + 1));
+    const pa = params.get('pa')?.trim() || '';
+    if (!pa || !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(pa)) {
+      return {
+        valid: false,
+        suspicious: true,
+        payload: { upi: pa || 'unknown@invalid', name: 'Unknown Payee' },
+        reason: 'Invalid or tampered VPA handle structure detected.',
+      };
+    }
 
     const rawPn = params.get('pn') || pa.split('@')[0];
     let decodedName = rawPn;
@@ -43,122 +84,238 @@ function parseUpiPayload(raw: string): DecodedUpi | null {
     }
 
     const am = params.get('am')?.trim();
+    const numericAm = am ? Number(am) : 0;
+    const lowerPa = pa.toLowerCase();
+    const lowerPn = decodedName.toLowerCase();
+
+    const matchedKeyword = PHISHING_KEYWORDS.find(
+      (kw) => lowerPa.includes(kw) || lowerPn.includes(kw)
+    );
+    if (matchedKeyword) {
+      return {
+        valid: true,
+        suspicious: true,
+        payload: { upi: pa, name: decodedName, amount: am },
+        reason: `Phishing / scam keyword "${matchedKeyword}" detected in UPI handle (${pa}).`,
+      };
+    }
+
+    if (isGibberishHandle(pa)) {
+      return {
+        valid: true,
+        suspicious: true,
+        payload: { upi: pa, name: decodedName, amount: am },
+        reason: `Anomalous randomized VPA handle (${pa}) flagged by AI QR Shield.`,
+      };
+    }
+
+    if (am && (!Number.isFinite(numericAm) || numericAm <= 0 || numericAm > 100000)) {
+      return {
+        valid: true,
+        suspicious: true,
+        payload: { upi: pa, name: decodedName, amount: am },
+        reason: `Tampered or out-of-bounds QR amount parameter (am=${am}).`,
+      };
+    }
+
     return {
-      upi: pa,
-      name: decodedName || pa,
-      amount: am && Number(am) > 0 ? am : undefined,
+      valid: true,
+      suspicious: false,
+      payload: {
+        upi: pa,
+        name: decodedName || pa,
+        amount: am && numericAm > 0 ? am : undefined,
+      },
     };
   } catch {
-    return null;
+    return { valid: false, suspicious: false, reason: 'Unable to parse UPI QR payload.' };
   }
 }
 
 export default function ScanPage() {
   const router = useRouter();
+  const addBlockedVpa = useAppStore((s) => s.addBlockedVpa);
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const navigatedRef = useRef(false);
+  const streamRef = useRef<MediaStream | null>(null);
+  const scanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lockRef = useRef(false);
 
   const [hasPermission, setHasPermission] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const [flashOn, setFlashOn] = useState(false);
   const [decoded, setDecoded] = useState<DecodedUpi | null>(null);
+  const [blockedWarning, setBlockedWarning] = useState<{
+    upi: string;
+    name: string;
+    reason: string;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleDecodedUpi = useCallback(
-    (payload: DecodedUpi) => {
-      if (navigatedRef.current) return;
-      navigatedRef.current = true;
-      setErrorMsg(null);
-      setDecoded(payload);
+  const processQrString = useCallback(
+    (raw: string) => {
+      if (lockRef.current) return;
+      const result = verifyUpiQrPayload(raw);
 
-      const params = new URLSearchParams({
-        upi: payload.upi,
-        name: payload.name,
-      });
-      if (payload.amount) {
-        params.set('am', payload.amount);
+      if (!result.valid) {
+        setErrorMsg(result.reason || 'Invalid UPI QR code.');
+        return;
       }
 
-      setTimeout(() => {
-        router.push(`/app/pay?${params.toString()}`);
-      }, 650);
+      if (result.suspicious && result.payload) {
+        lockRef.current = true;
+        setErrorMsg(null);
+        setDecoded(null);
+        const warning = {
+          upi: result.payload.upi,
+          name: result.payload.name,
+          reason: result.reason || 'Flagged by AI QR Shield.',
+        };
+        setBlockedWarning(warning);
+        addBlockedVpa({
+          upi: warning.upi,
+          name: warning.name,
+          reason: warning.reason,
+          blocked_at: new Date().toISOString(),
+          source: 'QR_SCAN',
+        });
+        return;
+      }
+
+      if (result.payload) {
+        lockRef.current = true;
+        setErrorMsg(null);
+        setBlockedWarning(null);
+        setDecoded(result.payload);
+
+        const params = new URLSearchParams({
+          upi: result.payload.upi,
+          name: result.payload.name,
+        });
+        if (result.payload.amount) {
+          params.set('am', result.payload.amount);
+        }
+
+        setTimeout(() => {
+          router.push(`/app/pay?${params.toString()}`);
+        }, 700);
+      }
     },
-    [router]
+    [addBlockedVpa, router]
   );
 
-  // Initialize live camera + continuous jsQR frame scanning
-  useEffect(() => {
-    let activeStream: MediaStream | null = null;
-    let scanTimer: ReturnType<typeof setInterval> | null = null;
-    let cancelled = false;
+  const stopCamera = useCallback(() => {
+    if (scanTimerRef.current) {
+      clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
 
-    const initCamera = async () => {
+  const startCamera = useCallback(async () => {
+    stopCamera();
+    setCameraError(null);
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setHasPermission(false);
+      setCameraError('Camera API unavailable in this browser. Upload a QR screenshot below.');
+      return;
+    }
+
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+    } catch {
       try {
-        if (!navigator.mediaDevices?.getUserMedia) return;
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
         });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        activeStream = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          setHasPermission(true);
-        }
-
-        scanTimer = setInterval(() => {
-          if (navigatedRef.current) return;
-          const video = videoRef.current;
-          const canvas = canvasRef.current;
-          if (!video || !canvas || video.readyState < 2) return;
-
-          const width = video.videoWidth;
-          const height = video.videoHeight;
-          if (!width || !height) return;
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (!ctx) return;
-
-          ctx.drawImage(video, 0, 0, width, height);
-          const imageData = ctx.getImageData(0, 0, width, height);
-          const code = jsQR(imageData.data, width, height, {
-            inversionAttempts: 'dontInvert',
-          });
-
-          if (code?.data) {
-            const parsed = parseUpiPayload(code.data);
-            if (parsed) {
-              handleDecodedUpi(parsed);
-            }
-          }
-        }, 200);
       } catch {
         setHasPermission(false);
+        setCameraError('Camera permission was dismissed or blocked.');
+        return;
       }
-    };
+    }
 
-    initCamera();
+    streamRef.current = stream;
+    setHasPermission(true);
 
-    return () => {
-      cancelled = true;
-      if (scanTimer) clearInterval(scanTimer);
-      if (activeStream) {
-        activeStream.getTracks().forEach((track) => track.stop());
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+      videoRef.current.play().catch(() => {});
+    }
+
+    // Optional native BarcodeDetector if supported
+    const BarcodeDetectorCtor = (
+      window as unknown as {
+        BarcodeDetector?: new (opts: { formats: string[] }) => {
+          detect: (src: HTMLCanvasElement) => Promise<Array<{ rawValue?: string }>>;
+        };
       }
-    };
-  }, [handleDecodedUpi]);
+    ).BarcodeDetector;
+    const detector = BarcodeDetectorCtor
+      ? new BarcodeDetectorCtor({ formats: ['qr_code'] })
+      : null;
+
+    scanTimerRef.current = setInterval(async () => {
+      if (lockRef.current) return;
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas || video.readyState < 2) return;
+
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      if (!width || !height) return;
+
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+
+      ctx.drawImage(video, 0, 0, width, height);
+      const imageData = ctx.getImageData(0, 0, width, height);
+      const code = jsQR(imageData.data, width, height, {
+        inversionAttempts: 'dontInvert',
+      });
+
+      if (code?.data) {
+        processQrString(code.data);
+        return;
+      }
+
+      if (detector) {
+        try {
+          const detected = await detector.detect(canvas);
+          if (detected?.[0]?.rawValue) {
+            processQrString(detected[0].rawValue);
+          }
+        } catch {
+          // Ignore detector errors
+        }
+      }
+    }, 200);
+  }, [processQrString, stopCamera]);
+
+  useEffect(() => {
+    startCamera();
+    return () => stopCamera();
+  }, [startCamera, stopCamera]);
 
   const toggleFlash = async () => {
-    if (!videoRef.current?.srcObject) {
+    if (!streamRef.current) {
       setFlashOn((prev) => !prev);
       return;
     }
-    const track = (videoRef.current.srcObject as MediaStream).getVideoTracks()[0];
+    const track = streamRef.current.getVideoTracks()[0];
     try {
       const constraints = {
         advanced: [{ torch: !flashOn }],
@@ -175,7 +332,11 @@ export default function ScanPage() {
     e.target.value = '';
     if (!file) return;
 
+    lockRef.current = false;
     setErrorMsg(null);
+    setBlockedWarning(null);
+    setDecoded(null);
+
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
 
@@ -202,17 +363,13 @@ export default function ScanPage() {
         });
 
         if (!code?.data) {
-          setErrorMsg('No QR code detected in the selected image. Please upload a clear UPI QR screenshot or photo.');
+          setErrorMsg(
+            'No QR code detected in the selected image. Please upload a clear UPI QR screenshot or photo.'
+          );
           return;
         }
 
-        const parsed = parseUpiPayload(code.data);
-        if (!parsed) {
-          setErrorMsg('QR code detected, but it is not a valid UPI payment QR (upi://pay?pa=...).');
-          return;
-        }
-
-        handleDecodedUpi(parsed);
+        processQrString(code.data);
       } finally {
         URL.revokeObjectURL(objectUrl);
       }
@@ -226,9 +383,15 @@ export default function ScanPage() {
     img.src = objectUrl;
   };
 
+  const resetScanner = () => {
+    lockRef.current = false;
+    setBlockedWarning(null);
+    setErrorMsg(null);
+    setDecoded(null);
+  };
+
   return (
     <div className="flex-1 flex flex-col bg-obsidian text-white pb-6 min-h-screen">
-      {/* Hidden canvas for live camera frame decoding */}
       <canvas ref={canvasRef} className="hidden" />
       <input
         ref={fileInputRef}
@@ -240,7 +403,7 @@ export default function ScanPage() {
       />
 
       {/* Header */}
-      <header className="px-5 py-4 flex items-center justify-between border-b border-white/10">
+      <header className="px-5 py-3.5 flex items-center justify-between border-b border-white/10">
         <button
           type="button"
           onClick={() => router.back()}
@@ -265,7 +428,7 @@ export default function ScanPage() {
       </header>
 
       {/* Viewfinder */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-8">
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-6">
         <div className="relative w-64 h-64 rounded-3xl bg-slate-900/90 border border-white/10 flex items-center justify-center overflow-hidden">
           {hasPermission ? (
             <video
@@ -273,54 +436,93 @@ export default function ScanPage() {
               autoPlay
               playsInline
               muted
+              onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
               className="absolute inset-0 w-full h-full object-cover"
             />
           ) : (
-            <div className="flex flex-col items-center gap-3 text-slate-400">
-              <Camera className="h-12 w-12 text-slate-500" />
-              <p className="text-xs text-center px-6">
-                Camera permission unavailable — upload a UPI QR screenshot from Gallery below
+            <div className="flex flex-col items-center gap-3 text-slate-300 px-5 text-center z-10">
+              <Camera className="h-10 w-10 text-slate-400" />
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {cameraError || 'Tap below to enable rear camera'}
               </p>
+              <button
+                type="button"
+                onClick={startCamera}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald text-white text-xs font-semibold hover:bg-emerald/90 transition-colors shadow-md"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Enable / Retry Camera
+              </button>
             </div>
           )}
 
           {/* Emerald Viewfinder Corner Brackets */}
-          <span className="absolute top-4 left-4 w-8 h-8 border-t-4 border-l-4 border-emerald rounded-tl-xl" />
-          <span className="absolute top-4 right-4 w-8 h-8 border-t-4 border-r-4 border-emerald rounded-tr-xl" />
-          <span className="absolute bottom-4 left-4 w-8 h-8 border-b-4 border-l-4 border-emerald rounded-bl-xl" />
-          <span className="absolute bottom-4 right-4 w-8 h-8 border-b-4 border-r-4 border-emerald rounded-br-xl" />
+          <span className="absolute top-4 left-4 w-8 h-8 border-t-4 border-l-4 border-emerald rounded-tl-xl pointer-events-none" />
+          <span className="absolute top-4 right-4 w-8 h-8 border-t-4 border-r-4 border-emerald rounded-tr-xl pointer-events-none" />
+          <span className="absolute bottom-4 left-4 w-8 h-8 border-b-4 border-l-4 border-emerald rounded-bl-xl pointer-events-none" />
+          <span className="absolute bottom-4 right-4 w-8 h-8 border-b-4 border-r-4 border-emerald rounded-br-xl pointer-events-none" />
 
-          {/* Animated scan line */}
-          <div className="absolute inset-x-6 top-1/2 h-0.5 bg-emerald/80 shadow-[0_0_12px_#10B981] animate-pulse" />
+          {hasPermission && (
+            <div className="absolute inset-x-6 top-1/2 h-0.5 bg-emerald/80 shadow-[0_0_12px_#10B981] animate-pulse pointer-events-none" />
+          )}
         </div>
 
         <div className="mt-5 flex items-center gap-2 text-xs text-emerald-300 bg-emerald/10 border border-emerald/20 px-3 py-1.5 rounded-full">
           <ShieldCheck className="h-4 w-4 text-emerald" />
-          <span>AI Pre-Settlement Verification Active</span>
+          <span>AI Pre-Settlement QR Verification Active</span>
         </div>
 
-        {/* Decoded Verified Toast / Card */}
+        {/* Verified Real UPI Merchant */}
         {decoded && (
-          <div className="mt-5 w-full rounded-2xl bg-emerald-soft border border-emerald-border p-3.5 text-emerald-950 flex items-center gap-3 animate-in fade-in duration-150">
-            <CheckCircle2 className="h-5 w-5 text-emerald flex-shrink-0" />
+          <div className="mt-5 w-full rounded-2xl bg-emerald-soft border border-emerald-border p-3.5 text-emerald-950 flex items-center gap-3">
+            <CheckCircle2 className="h-5 w-5 text-emerald shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold truncate">{decoded.name}</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                Verified Real UPI Merchant
+              </p>
+              <p className="text-xs font-bold truncate mt-0.5">{decoded.name}</p>
               <p className="text-[11px] font-mono text-emerald-800 truncate">{decoded.upi}</p>
             </div>
-            <span className="text-[11px] font-semibold text-emerald flex-shrink-0">Verified</span>
+          </div>
+        )}
+
+        {/* FAKE / SUSPICIOUS QR DETECTED */}
+        {blockedWarning && (
+          <div className="mt-5 w-full rounded-2xl bg-crimson-soft border border-crimson-border p-4 text-red-950 space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="h-5 w-5 text-crimson shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold uppercase tracking-wide text-crimson">
+                  FAKE / SUSPICIOUS QR DETECTED — AI Blocked
+                </p>
+                <p className="text-xs font-semibold text-red-900 mt-1 truncate">
+                  {blockedWarning.name} ({blockedWarning.upi})
+                </p>
+                <p className="text-xs text-red-800 mt-1 leading-relaxed">
+                  {blockedWarning.reason}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={resetScanner}
+              className="w-full py-2 rounded-xl bg-white border border-crimson-border text-xs font-semibold text-crimson hover:bg-red-50 transition-colors"
+            >
+              Dismiss &amp; Scan Another QR
+            </button>
           </div>
         )}
 
         {/* Error Toast */}
         {errorMsg && (
           <div className="mt-5 w-full rounded-2xl bg-crimson-soft border border-crimson-border p-3.5 text-red-900 flex items-start gap-2.5">
-            <AlertCircle className="h-4 w-4 text-crimson flex-shrink-0 mt-0.5" />
+            <AlertCircle className="h-4 w-4 text-crimson shrink-0 mt-0.5" />
             <p className="text-xs leading-relaxed">{errorMsg}</p>
           </div>
         )}
 
         {/* Upload QR from Gallery */}
-        <div className="mt-8 w-full">
+        <div className="mt-6 w-full space-y-2.5">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -329,6 +531,16 @@ export default function ScanPage() {
             <ImageIcon className="h-4 w-4 text-emerald" />
             Upload QR from Gallery
           </button>
+          {!hasPermission && (
+            <button
+              type="button"
+              onClick={startCamera}
+              className="w-full py-2.5 rounded-2xl border border-emerald/30 bg-emerald/10 hover:bg-emerald/20 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Enable / Retry Camera
+            </button>
+          )}
         </div>
       </div>
     </div>

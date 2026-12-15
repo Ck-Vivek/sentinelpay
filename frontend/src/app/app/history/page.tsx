@@ -33,31 +33,62 @@ export default function HistoryPage() {
   useEffect(() => {
     const fetchTransactions = async () => {
       try {
-        const params = new URLSearchParams();
-        if (statusFilter !== 'All') params.append('status', statusFilter.toLowerCase());
-        if (searchQuery) params.append('q', searchQuery);
-        
-        const response = await fetch(`/api/backend/transactions?${params.toString()}`);
+        const response = await fetch('/api/backend/transactions');
         const data = await response.json();
-        setTransactions(data.transactions || []);
-      } catch (error) {
-        console.error('Failed to fetch transactions:', error);
+        if (Array.isArray(data?.transactions) && data.transactions.length > 0) {
+          setTransactions(data.transactions);
+        }
+      } catch {
+        // Store already holds seeded/session transactions
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchTransactions();
-  }, [statusFilter, searchQuery, setTransactions]);
+  }, [setTransactions]);
+
+  const filteredTransactions = transactions.filter((tx) => {
+    const st = (tx.status || '').toUpperCase();
+    const dec = (tx.decision || '').toUpperCase();
+
+    if (statusFilter === 'Paid') {
+      if (st !== 'PAID' && st !== 'COMPLETED') return false;
+    } else if (statusFilter === 'Received') {
+      if (st !== 'RECEIVED') return false;
+    } else if (statusFilter === 'Failed/Blocked') {
+      const isFailedOrBlocked =
+        st === 'FAILED' ||
+        st === 'BLOCKED' ||
+        st === 'HELD_FOR_REVIEW' ||
+        dec === 'DECLINE' ||
+        dec === 'CHALLENGE';
+      if (!isFailedOrBlocked) return false;
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const match =
+        tx.recipient_name.toLowerCase().includes(q) ||
+        tx.recipient_upi.toLowerCase().includes(q) ||
+        tx.category.toLowerCase().includes(q);
+      if (!match) return false;
+    }
+
+    return true;
+  });
 
   const getStatusBadge = (status: string, decision: string) => {
-    if (status === 'PAID' && decision === 'APPROVE') {
+    if (status === 'RECEIVED') {
+      return <Badge variant="emerald" size="sm"><ArrowDownUp className="h-3 w-3 mr-1" /> Received</Badge>;
+    }
+    if ((status === 'PAID' || status === 'COMPLETED') && decision === 'APPROVE') {
       return <Badge variant="emerald" size="sm"><CheckCircle2 className="h-3 w-3 mr-1" /> Paid</Badge>;
     }
     if (status === 'HELD_FOR_REVIEW' || decision === 'CHALLENGE') {
       return <Badge variant="amber" size="sm"><Clock className="h-3 w-3 mr-1" /> Challenged</Badge>;
     }
-    if (status === 'FAILED' || decision === 'DECLINE') {
+    if (status === 'FAILED' || status === 'BLOCKED' || decision === 'DECLINE') {
       return <Badge variant="crimson" size="sm"><XCircle className="h-3 w-3 mr-1" /> Blocked</Badge>;
     }
     return <Badge variant="slate" size="sm">{status}</Badge>;
@@ -72,8 +103,8 @@ export default function HistoryPage() {
     );
   };
 
-  // Group transactions by date
-  const groupedTransactions = transactions.reduce((acc, tx) => {
+  // Group filtered transactions by date
+  const groupedTransactions = filteredTransactions.reduce((acc, tx) => {
     const date = new Date(tx.created_at).toLocaleDateString('en-IN', {
       weekday: 'short',
       month: 'short',
@@ -132,7 +163,7 @@ export default function HistoryPage() {
         {/* Transactions List */}
         {isLoading ? (
           <ShimmerList count={5} />
-        ) : transactions.length === 0 ? (
+        ) : filteredTransactions.length === 0 ? (
           <div className="py-12 text-center">
             <div className="p-3 bg-slate-100 rounded-full w-fit mx-auto mb-4">
               <Clock className="h-8 w-8 text-slate-400" />
@@ -171,8 +202,13 @@ export default function HistoryPage() {
                           <h4 className="font-semibold text-sm text-slate-900 flex-1 min-w-0 truncate">
                             {tx.recipient_name}
                           </h4>
-                          <span className="text-sm font-mono tabular-nums font-semibold text-slate-900 flex-shrink-0 whitespace-nowrap">
-                            {tx.amount > 0 ? '−' : '+'}{formatCurrency(Math.abs(tx.amount))}
+                          <span
+                            className={cn(
+                              'text-sm font-mono tabular-nums font-semibold flex-shrink-0 whitespace-nowrap',
+                              tx.status === 'RECEIVED' ? 'text-emerald' : 'text-slate-900'
+                            )}
+                          >
+                            {tx.status === 'RECEIVED' ? '+' : '−'}{formatCurrency(Math.abs(tx.amount))}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">

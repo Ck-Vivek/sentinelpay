@@ -167,3 +167,19 @@ export interface HealthResponse {
   sqlite_fallback: boolean;
   redis_fallback: boolean;
 }
+
+export interface BlockedVpa {
+  upi: string;
+  name: string;
+  reason: string;
+  blocked_at: string;
+  source: 'QR_SCAN' | 'AI_ENGINE';
+}
+
+export interface FraudFeedbackEntry {
+  id: string;
+  suspect_identifier: string;
+  category: string;
+  notes: string;
+  created_at: string;
+}

@@ -66,6 +66,15 @@ class HighAmountDemoRequest(BaseModel):
     enabled: bool
 
 
+class FraudFeedbackRequest(BaseModel):
+    suspect_identifier: str
+    category: str
+    notes: str = ""
+
+
+FEEDBACK_STORE: list[dict] = []
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -441,11 +450,14 @@ def list_transactions(
 
         if status and status.lower() != "all":
             s_lower = status.lower()
-            if s_lower == "paid" and item["status"] != "PAID":
+            if s_lower == "paid" and item["status"] not in ("PAID", "COMPLETED"):
                 continue
-            elif s_lower in ("failed", "blocked", "failed/blocked") and item["status"] not in ("FAILED", "HELD_FOR_REVIEW"):
+            elif s_lower in ("failed", "blocked", "failed/blocked") and (
+                item["status"] not in ("FAILED", "BLOCKED", "HELD_FOR_REVIEW")
+                and item["decision"] not in ("DECLINE", "CHALLENGE")
+            ):
                 continue
-            elif s_lower == "received":
+            elif s_lower == "received" and item["status"] != "RECEIVED":
                 continue
 
         if q:
@@ -460,6 +472,24 @@ def list_transactions(
         results.append(item)
 
     return {"transactions": results, "count": len(results)}
+
+
+@router.get("/feedback")
+def list_feedback():
+    return {"feedback": FEEDBACK_STORE, "count": len(FEEDBACK_STORE)}
+
+
+@router.post("/feedback")
+def submit_feedback(req: FraudFeedbackRequest):
+    entry = {
+        "id": f"fb-{uuid.uuid4().hex[:8]}",
+        "suspect_identifier": req.suspect_identifier.strip(),
+        "category": req.category,
+        "notes": req.notes.strip(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    FEEDBACK_STORE.insert(0, entry)
+    return {"message": "Thanks for submitting this feedback! Saved for AI model training.", "entry": entry}
 
 
 # ---------------------------------------------------------------------------
