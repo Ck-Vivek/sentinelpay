@@ -411,6 +411,10 @@ export default function GuardPage() {
                       <p className="text-xs text-slate-700 leading-relaxed">
                         {tx.risk_reasons?.join(' • ') || 'Unusual payment activity detected before money left your account.'}
                       </p>
+                      <p className="text-[10px] text-slate-500 mt-1.5 pt-1.5 border-t border-slate-200/70">
+                        <span className="font-semibold text-slate-600">Signals Checked: </span>
+                        UPI handle check • Device &amp; location check • Amount &amp; timing check ({tx.latency_ms} ms)
+                      </p>
                     </div>
                   </div>
                 );

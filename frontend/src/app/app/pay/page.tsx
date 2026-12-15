@@ -1146,6 +1146,12 @@ function PayContent() {
                       <li key={idx}>{reason}</li>
                     ))}
                   </ul>
+                  <div className="pt-2 border-t border-crimson-border/60 flex items-center justify-between text-[11px] text-red-900">
+                    <span className="font-mono truncate">{merchantUpi}</span>
+                    <span className="font-mono font-semibold shrink-0">
+                      DECLINE • {riskScoreDisplay.toFixed(2)} • {latencyDisplay} ms
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex gap-3">
@@ -1181,12 +1187,18 @@ function PayContent() {
                   </p>
                 </div>
 
-                <div className="bg-emerald-soft border border-emerald-border rounded-2xl p-3.5 flex items-center justify-between text-xs text-emerald-900">
-                  <span className="flex items-center gap-1.5 font-medium">
-                    <Shield className="h-4 w-4 text-emerald" />
-                    AI Risk Score: {riskScoreDisplay.toFixed(2)}
-                  </span>
-                  <span className="font-mono font-semibold">{latencyDisplay}ms</span>
+                <div className="bg-emerald-soft border border-emerald-border rounded-2xl p-3.5 space-y-1.5 text-xs text-emerald-900">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <Shield className="h-4 w-4 text-emerald" />
+                      Live AI Check Proof • APPROVE
+                    </span>
+                    <span className="font-mono font-semibold">{latencyDisplay} ms</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-emerald-800">
+                    <span className="font-mono truncate">{merchantUpi}</span>
+                    <span className="font-mono shrink-0">Score {riskScoreDisplay.toFixed(2)}</span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">

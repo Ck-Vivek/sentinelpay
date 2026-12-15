@@ -331,7 +331,15 @@ export const useAppStore = create<AppState>()(
         })),
 
       transactions: INITIAL_TRANSACTIONS,
-      setTransactions: (transactions) => set({ transactions }),
+      setTransactions: (transactions) =>
+        set((state) => {
+          const qrBlocked = state.transactions.filter((t) =>
+            t.order_id.startsWith('qr-block-')
+          );
+          const mergedIds = new Set(transactions.map((t) => t.order_id));
+          const uniqueQr = qrBlocked.filter((t) => !mergedIds.has(t.order_id));
+          return { transactions: [...uniqueQr, ...transactions] };
+        }),
       addTransaction: (transaction) =>
         set((state) => {
           const exists = state.transactions.some((t) => t.order_id === transaction.order_id);
