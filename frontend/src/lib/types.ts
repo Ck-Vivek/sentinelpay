@@ -183,3 +183,58 @@ export interface FraudFeedbackEntry {
   notes: string;
   created_at: string;
 }
+
+export interface AuthSession {
+  session_id: string;
+  session_token: string;
+  user_email: string;
+  device_id: string;
+  device_name: string;
+  city: string;
+  is_primary: boolean;
+  is_unofficial: boolean;
+  status: 'ACTIVE' | 'UNRECOGNIZED' | 'REVOKED' | string;
+  flag_reason: string;
+  created_at: string | null;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface AuthAlert {
+  session_id: string;
+  device_id: string;
+  device_name: string;
+  city: string;
+  message: string;
+  created_at: string | null;
+}
+
+export interface FlaggedLoginEvent {
+  id: string;
+  session_id: string;
+  category: string;
+  device_id: string;
+  device_name: string;
+  city: string;
+  status: string;
+  is_revoked: boolean;
+  reason: string;
+  created_at: string | null;
+}
+
+export interface AuthSessionsResponse {
+  sessions: AuthSession[];
+  current_session: AuthSession | null;
+  current_status: 'ACTIVE' | 'REVOKED' | 'NOT_FOUND' | string;
+  unread_alerts: AuthAlert[];
+  flagged_login_events: FlaggedLoginEvent[];
+}
+
+export interface AuthLoginResponse extends AuthSession {
+  user: {
+    name: string;
+    email: string;
+    phone: string;
+    upi_id: string;
+  };
+}

@@ -46,6 +46,8 @@ export default function GuardPage() {
     revokeDevice,
     biometricLock,
     setBiometricLock,
+    authSessions,
+    flaggedLoginEvents,
   } = useAppStore();
 
   const [revokeToast, setRevokeToast] = useState<string | null>(null);
@@ -313,19 +315,59 @@ export default function GuardPage() {
           </section>
         )}
 
-        {/* SECTION A: Flagged & Unsettled UPI Transactions */}
+        {/* SECTION A: Flagged & Unsettled UPI Transactions & Login Security Events */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Flag className="h-4 w-4 text-amber" />
               <h2 className="text-sm font-bold text-slate-900">
-                Flagged &amp; Unsettled UPI Transactions
+                Flagged Transactions &amp; Security Events
               </h2>
             </div>
-            <Badge variant="amber" size="sm">{flaggedTransactions.length}</Badge>
+            <Badge variant="amber" size="sm">
+              {flaggedTransactions.length + flaggedLoginEvents.length}
+            </Badge>
           </div>
 
-          {flaggedTransactions.length === 0 ? (
+          {flaggedLoginEvents.map((ev) => (
+            <div
+              key={ev.id}
+              className="card p-4 space-y-2.5 border-crimson-border bg-crimson-50/40"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Badge variant="crimson" size="sm">{ev.category}</Badge>
+                    <p className="text-sm font-semibold text-obsidian truncate">
+                      {ev.device_name}
+                    </p>
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-500 truncate mt-1">
+                    {ev.device_id} • {ev.city}
+                    {ev.created_at
+                      ? ` • ${new Date(ev.created_at).toLocaleTimeString('en-IN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}`
+                      : ''}
+                  </p>
+                </div>
+                <Badge variant={ev.is_revoked ? 'slate' : 'crimson'} size="sm" className="shrink-0">
+                  {ev.status}
+                </Badge>
+              </div>
+              <div className="rounded-xl bg-white border border-crimson-100 px-3 py-2">
+                <p className="text-[11px] font-semibold text-crimson uppercase tracking-wider mb-0.5">
+                  Unofficial Mobile Login
+                </p>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  Account accessed from unofficial mobile device using leaked credentials
+                </p>
+              </div>
+            </div>
+          ))}
+
+          {flaggedTransactions.length === 0 && flaggedLoginEvents.length === 0 ? (
             <div className="card p-4 text-xs text-slate-500">
               No flagged or unsettled transactions right now.
             </div>
@@ -478,17 +520,47 @@ export default function GuardPage() {
           )}
         </section>
 
-        {/* SECTION C: AI-Blocked Contacts & VPAs */}
+        {/* SECTION C: AI-Blocked Contacts, VPAs & Revoked Access */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Ban className="h-4 w-4 text-crimson" />
-              <h2 className="text-sm font-bold text-slate-900">AI-Blocked Contacts &amp; VPAs</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                AI-Blocked / Revoked Access
+              </h2>
             </div>
-            <Badge variant="crimson" size="sm">{blockedContacts.length}</Badge>
+            <Badge variant="crimson" size="sm">
+              {blockedContacts.length + authSessions.filter((s) => s.status === 'REVOKED').length}
+            </Badge>
           </div>
 
           <div className="space-y-2.5">
+            {authSessions
+              .filter((s) => s.status === 'REVOKED')
+              .map((sess) => (
+                <div
+                  key={sess.session_id}
+                  className="card p-3.5 bg-crimson-50/70 border-crimson-100 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-900 truncate">
+                        {sess.device_name}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-600 truncate">
+                        {sess.device_id} • {sess.city}
+                      </p>
+                    </div>
+                    <Badge variant="crimson" size="sm" className="shrink-0">
+                      <ShieldAlert className="h-3 w-3 mr-1" /> Revoked
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-red-800 leading-relaxed">
+                    {sess.flag_reason || 'Remote session revoked by primary device'}
+                  </p>
+                </div>
+              ))}
+
             {blockedContacts.map((item) => (
               <div
                 key={item.upi}

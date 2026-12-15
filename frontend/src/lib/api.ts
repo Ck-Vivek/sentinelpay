@@ -12,6 +12,8 @@ import type {
   AnalystReviewResponse,
   StressTestResponse,
   HealthResponse,
+  AuthLoginResponse,
+  AuthSessionsResponse,
 } from './types';
 
 const API_BASE = '/api/backend';
@@ -123,6 +125,34 @@ class ApiClient {
 
   async getFeedback(): Promise<{ feedback: unknown[]; count: number }> {
     const { data } = await this.client.get('/feedback');
+    return data;
+  }
+
+  async authLogin(payload: {
+    email: string;
+    password: string;
+    device_id: string;
+    device_name: string;
+    user_agent?: string;
+    city?: string;
+  }): Promise<AuthLoginResponse> {
+    const { data } = await this.client.post('/auth/login', payload);
+    return data;
+  }
+
+  async getAuthSessions(sessionToken?: string | null): Promise<AuthSessionsResponse> {
+    const params = sessionToken ? `?session_token=${encodeURIComponent(sessionToken)}` : '';
+    const { data } = await this.client.get(`/auth/sessions${params}`);
+    return data;
+  }
+
+  async revokeAuthSession(sessionId: string): Promise<{ message: string; session: unknown }> {
+    const { data } = await this.client.post('/auth/revoke', { session_id: sessionId });
+    return data;
+  }
+
+  async resetAuthDemo(): Promise<{ message: string; cleared: number }> {
+    const { data } = await this.client.post('/auth/reset-demo');
     return data;
   }
 }

@@ -61,3 +61,43 @@ export function getDeviceLabel(): string {
 
   return `${browser} (${os})`;
 }
+
+const SP_DEVICE_ID_KEY = 'sp_device_id';
+
+export function getPersistentDeviceId(): string {
+  if (typeof window === 'undefined') return 'SP-DEV-SERVER';
+  try {
+    let existing = window.localStorage.getItem(SP_DEVICE_ID_KEY);
+    if (!existing) {
+      const rand =
+        typeof window.crypto?.randomUUID === 'function'
+          ? window.crypto.randomUUID().slice(0, 8).toUpperCase()
+          : Math.random().toString(36).slice(2, 10).toUpperCase();
+      existing = `SP-DEV-${rand}`;
+      window.localStorage.setItem(SP_DEVICE_ID_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return `SP-DEV-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+  }
+}
+
+export function getReadableDeviceName(): string {
+  if (typeof navigator === 'undefined') return 'Web Browser';
+  const ua = navigator.userAgent;
+  let browser = 'Chrome';
+  if (ua.includes('Edg/')) browser = 'Edge';
+  else if (ua.includes('Firefox/')) browser = 'Firefox';
+  else if (ua.includes('Safari/') && !ua.includes('Chrome/')) browser = 'Safari';
+  else if (ua.includes('Chrome/')) browser = 'Chrome';
+
+  let device = 'Desktop';
+  if (ua.includes('Android')) device = 'Android Mobile';
+  else if (ua.includes('iPhone')) device = 'iPhone';
+  else if (ua.includes('iPad')) device = 'iPad';
+  else if (ua.includes('Windows')) device = 'Windows';
+  else if (ua.includes('Mac OS')) device = 'macOS';
+  else if (ua.includes('Linux')) device = 'Linux';
+
+  return `${device} • ${browser}`;
+}

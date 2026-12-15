@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, USING_SQLITE_FALLBACK, get_db
 from app.ml_engine import risk_engine
-from app.models import AnalystReview, Order, Payment, User, UserDevice
+from app.models import AnalystReview, AuthSession, Order, Payment, User, UserDevice
 from app.redis_client import redis_guard
 from app.seed import ARJUN_ID, seed_database
 
@@ -70,6 +70,19 @@ class FraudFeedbackRequest(BaseModel):
     suspect_identifier: str
     category: str
     notes: str = ""
+
+
+class AuthLoginRequest(BaseModel):
+    email: str
+    password: str
+    device_id: str
+    device_name: str = "Web Browser"
+    user_agent: str = ""
+    city: str = "Bengaluru"
+
+
+class AuthRevokeRequest(BaseModel):
+    session_id: str
 
 
 FEEDBACK_STORE: list[dict] = []
@@ -490,6 +503,175 @@ def submit_feedback(req: FraudFeedbackRequest):
     }
     FEEDBACK_STORE.insert(0, entry)
     return {"message": "Thanks for submitting this feedback! Saved for AI model training.", "entry": entry}
+
+
+# ---------------------------------------------------------------------------
+# Cross-Device Auth, Unrecognized Mobile Alerts & Instant Session Revocation
+# ---------------------------------------------------------------------------
+
+DEMO_EMAIL = "arjunkumar@gmail.com"
+DEMO_PASSWORD = "arjun@1234"
+
+
+def _serialize_auth_session(s: AuthSession) -> dict:
+    return {
+        "session_id": s.session_id,
+        "session_token": s.session_token,
+        "user_email": s.user_email,
+        "device_id": s.device_id,
+        "device_name": s.device_name,
+        "city": s.city,
+        "is_primary": s.is_primary,
+        "is_unofficial": s.is_unofficial,
+        "status": s.status,
+        "flag_reason": s.flag_reason,
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+        "last_seen_at": s.last_seen_at.isoformat() if s.last_seen_at else None,
+        "revoked_at": s.revoked_at.isoformat() if s.revoked_at else None,
+    }
+
+
+@router.post("/auth/login")
+def auth_login(req: AuthLoginRequest, db: Session = Depends(get_db)):
+    if req.email.strip().lower() != DEMO_EMAIL or req.password != DEMO_PASSWORD:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    now_utc = datetime.now(timezone.utc)
+    active_sessions = (
+        db.query(AuthSession)
+        .filter(AuthSession.status != "REVOKED")
+        .order_by(AuthSession.created_at.asc())
+        .all()
+    )
+    primary_session = next((s for s in active_sessions if s.is_primary), None)
+
+    # Check if this device_id already has an active session
+    existing_same_device = next(
+        (s for s in active_sessions if s.device_id == req.device_id), None
+    )
+    if existing_same_device:
+        existing_same_device.last_seen_at = now_utc
+        existing_same_device.device_name = req.device_name or existing_same_device.device_name
+        existing_same_device.user_agent = req.user_agent or existing_same_device.user_agent
+        db.commit()
+        db.refresh(existing_same_device)
+        session = existing_same_device
+    else:
+        is_primary = primary_session is None
+        is_unofficial = not is_primary
+        status = "ACTIVE" if is_primary else "UNRECOGNIZED"
+        flag_reason = (
+            ""
+            if is_primary
+            else f"Credential login from unofficial/unrecognized mobile device ({req.device_name}) — possible credential leak"
+        )
+        session = AuthSession(
+            session_id=f"sess-{uuid.uuid4().hex[:10]}",
+            session_token=f"tok-{uuid.uuid4().hex}",
+            user_email=DEMO_EMAIL,
+            device_id=req.device_id,
+            device_name=req.device_name,
+            user_agent=req.user_agent,
+            city=req.city or "Bengaluru",
+            is_primary=is_primary,
+            is_unofficial=is_unofficial,
+            status=status,
+            flag_reason=flag_reason,
+            created_at=now_utc,
+            last_seen_at=now_utc,
+        )
+        db.add(session)
+        db.commit()
+        db.refresh(session)
+
+    return {
+        **_serialize_auth_session(session),
+        "user": {
+            "name": "Arjun Kumar",
+            "email": DEMO_EMAIL,
+            "phone": "+91 98765 43210",
+            "upi_id": "arjun@oksentinel",
+        },
+    }
+
+
+@router.get("/auth/sessions")
+def get_auth_sessions(
+    session_token: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    sessions = db.query(AuthSession).order_by(AuthSession.created_at.desc()).all()
+
+    current_session = None
+    current_status = "NOT_FOUND"
+    if session_token:
+        matched = next((s for s in sessions if s.session_token == session_token), None)
+        if matched:
+            current_session = _serialize_auth_session(matched)
+            current_status = "REVOKED" if matched.status == "REVOKED" else "ACTIVE"
+
+    unread_alerts = [
+        {
+            "session_id": s.session_id,
+            "device_id": s.device_id,
+            "device_name": s.device_name,
+            "city": s.city,
+            "message": f"Security Alert: Unofficial mobile logged in using {DEMO_EMAIL}!",
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+        }
+        for s in sessions
+        if s.is_unofficial and s.status != "REVOKED"
+    ]
+
+    flagged_login_events = [
+        {
+            "id": f"login-{s.session_id}",
+            "session_id": s.session_id,
+            "category": "Login Alert",
+            "device_id": s.device_id,
+            "device_name": s.device_name,
+            "city": s.city,
+            "status": "Revoked & Blocked" if s.status == "REVOKED" else "Active Unofficial Session",
+            "is_revoked": s.status == "REVOKED",
+            "reason": s.flag_reason
+            or "Account accessed from unofficial mobile device using leaked credentials",
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+        }
+        for s in sessions
+        if s.is_unofficial
+    ]
+
+    return {
+        "sessions": [_serialize_auth_session(s) for s in sessions],
+        "current_session": current_session,
+        "current_status": current_status,
+        "unread_alerts": unread_alerts,
+        "flagged_login_events": flagged_login_events,
+    }
+
+
+@router.post("/auth/revoke")
+def revoke_auth_session(req: AuthRevokeRequest, db: Session = Depends(get_db)):
+    session = db.query(AuthSession).filter(AuthSession.session_id == req.session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    session.status = "REVOKED"
+    session.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(session)
+
+    return {
+        "message": f"Session {session.device_name} revoked & blocked",
+        "session": _serialize_auth_session(session),
+    }
+
+
+@router.post("/auth/reset-demo")
+def reset_auth_demo(db: Session = Depends(get_db)):
+    deleted = db.query(AuthSession).delete()
+    db.commit()
+    return {"message": "Auth demo sessions cleared", "cleared": deleted}
 
 
 # ---------------------------------------------------------------------------

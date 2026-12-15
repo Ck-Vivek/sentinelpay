@@ -9,6 +9,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     JSON,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -104,3 +105,22 @@ class AnalystReview(Base):
     reviewed_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
 
     payment = relationship("Payment", back_populates="reviews")
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    session_id = Column(String(64), primary_key=True, default=gen_uuid)
+    session_token = Column(String(128), unique=True, nullable=False, index=True)
+    user_email = Column(String(160), nullable=False)
+    device_id = Column(String(120), nullable=False, index=True)
+    device_name = Column(String(160), nullable=False)
+    user_agent = Column(String(512), nullable=False, default="")
+    city = Column(String(80), nullable=False, default="Bengaluru")
+    is_primary = Column(Boolean, nullable=False, default=False)
+    is_unofficial = Column(Boolean, nullable=False, default=False)
+    status = Column(String(32), nullable=False, default="ACTIVE", index=True)  # ACTIVE | UNRECOGNIZED | REVOKED
+    flag_reason = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    last_seen_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)

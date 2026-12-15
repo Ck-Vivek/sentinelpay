@@ -9,6 +9,9 @@ import type {
   AnalystReview,
   BlockedVpa,
   FraudFeedbackEntry,
+  AuthSession,
+  AuthAlert,
+  FlaggedLoginEvent,
 } from './types';
 
 const now = Date.now();
@@ -290,6 +293,16 @@ interface AppState {
   feedbackList: FraudFeedbackEntry[];
   addFeedback: (entry: FraudFeedbackEntry) => void;
 
+  // Cross-device Auth Sessions
+  authSessions: AuthSession[];
+  setAuthSessions: (sessions: AuthSession[]) => void;
+  currentAuthSession: AuthSession | null;
+  setCurrentAuthSession: (session: AuthSession | null) => void;
+  unreadAuthAlerts: AuthAlert[];
+  setUnreadAuthAlerts: (alerts: AuthAlert[]) => void;
+  flaggedLoginEvents: FlaggedLoginEvent[];
+  setFlaggedLoginEvents: (events: FlaggedLoginEvent[]) => void;
+
   // Reset
   resetDemoState: () => void;
 }
@@ -423,6 +436,15 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           feedbackList: [entry, ...state.feedbackList],
         })),
+
+      authSessions: [],
+      setAuthSessions: (sessions) => set({ authSessions: sessions }),
+      currentAuthSession: null,
+      setCurrentAuthSession: (session) => set({ currentAuthSession: session }),
+      unreadAuthAlerts: [],
+      setUnreadAuthAlerts: (alerts) => set({ unreadAuthAlerts: alerts }),
+      flaggedLoginEvents: [],
+      setFlaggedLoginEvents: (events) => set({ flaggedLoginEvents: events }),
 
       resetDemoState: () =>
         set({

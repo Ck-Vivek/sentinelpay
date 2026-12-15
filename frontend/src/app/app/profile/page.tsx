@@ -17,12 +17,14 @@ import {
   Bell,
   Eye,
   EyeOff,
-  User,
   Lock,
   Shield as ShieldIcon,
+  LogOut,
+  RotateCcw,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/lib/store';
+import { api } from '@/lib/api';
 import { formatCurrency } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -46,14 +48,67 @@ export default function ProfilePage() {
     setBiometricLock,
     highAmountDemo,
     setHighAmountDemo,
+    authSessions,
+    setAuthSessions,
+    setCurrentAuthSession,
+    setUnreadAuthAlerts,
+    setFlaggedLoginEvents,
   } = useAppStore();
   const [revokeToast, setRevokeToast] = useState<string | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
   const activeUnrecognized = devices.filter((d) => !d.is_trusted && !d.is_revoked);
 
   const handleRevoke = (deviceId: string, label: string) => {
     revokeDevice(deviceId);
     setRevokeToast(`Session "${label}" revoked.`);
     setTimeout(() => setRevokeToast(null), 4000);
+  };
+
+  const handleRevokeAuthSession = async (sessionId: string, deviceName: string) => {
+    setRevokingId(sessionId);
+    try {
+      await api.revokeAuthSession(sessionId);
+      const token =
+        typeof window !== 'undefined' ? window.localStorage.getItem('sp_session_token') : null;
+      const updated = await api.getAuthSessions(token);
+      setAuthSessions(updated.sessions || []);
+      setUnreadAuthAlerts(updated.unread_alerts || []);
+      setFlaggedLoginEvents(updated.flagged_login_events || []);
+      setRevokeToast(`Remote session "${deviceName}" revoked & logged out.`);
+      setTimeout(() => setRevokeToast(null), 4000);
+    } catch {
+      setRevokeToast(`Failed to revoke session "${deviceName}".`);
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleLogout = () => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('sp_session_token');
+      window.localStorage.removeItem('sp_session_id');
+      window.localStorage.removeItem('sp_user_email');
+    }
+    setCurrentAuthSession(null);
+    router.replace('/app/login');
+  };
+
+  const handleResetDemoSessions = async () => {
+    try {
+      await api.resetAuthDemo();
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('sp_session_token');
+        window.localStorage.removeItem('sp_session_id');
+        window.localStorage.removeItem('sp_user_email');
+      }
+      setAuthSessions([]);
+      setUnreadAuthAlerts([]);
+      setFlaggedLoginEvents([]);
+      setCurrentAuthSession(null);
+      router.replace('/app/login');
+    } catch {
+      // Ignore errors
+    }
   };
   const balance = wallet?.user?.wallet_balance ?? 24850;
   const upiId = wallet?.user?.upi_id ?? 'arjun@oksentinel';
@@ -80,10 +135,11 @@ export default function ProfilePage() {
         <div className="card-lg p-6">
           <div className="flex items-center gap-4">
             <Avatar name={name} size="xl" />
-            <div className="flex-1">
-              <h2 className="text-xl font-bold text-slate-900">{name}</h2>
-              <p className="text-sm text-slate-500">{phone}</p>
-              <div className="flex items-center gap-2 mt-2">
+            <div className="flex-1 min-w-0">
+              <h2 className="text-xl font-bold text-slate-900 truncate">{name}</h2>
+              <p className="text-xs font-medium text-slate-600 truncate">arjunkumar@gmail.com</p>
+              <p className="text-xs text-slate-500">{phone}</p>
+              <div className="flex items-center gap-2 mt-2 flex-wrap">
                 <Badge variant="emerald" size="sm">
                   <CheckCircle2 className="h-3 w-3 mr-1" /> UPI Active
                 </Badge>
@@ -180,6 +236,93 @@ export default function ProfilePage() {
             <Badge variant="emerald" size="sm">
               <CheckCircle2 className="h-3 w-3 mr-1" /> Trusted
             </Badge>
+          </div>
+        </section>
+
+        {/* Active Login Sessions (Cross-Device) */}
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-semibold text-slate-900">Active Login Sessions</h2>
+            <Badge variant="slate" size="sm">
+              {authSessions.filter((s) => s.status !== 'REVOKED').length} active
+            </Badge>
+          </div>
+          {revokeToast && (
+            <div className="mb-3 rounded-2xl bg-emerald-soft border border-emerald-border px-4 py-3 text-xs font-medium text-emerald-900 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald shrink-0" />
+              <span>{revokeToast}</span>
+            </div>
+          )}
+          <div className="space-y-3">
+            {authSessions.filter((s) => s.status !== 'REVOKED').length === 0 ? (
+              <div className="card p-4 text-xs text-slate-500">
+                No active login sessions recorded yet.
+              </div>
+            ) : (
+              authSessions
+                .filter((s) => s.status !== 'REVOKED')
+                .map((sess) => (
+                  <div
+                    key={sess.session_id}
+                    className={cn(
+                      'card p-4 flex items-start justify-between gap-3',
+                      sess.is_unofficial
+                        ? 'bg-crimson-50 border-crimson-100'
+                        : 'bg-white border-slate-200'
+                    )}
+                  >
+                    <div className="flex items-start gap-3 flex-1 min-w-0">
+                      <div
+                        className={cn(
+                          'p-2.5 rounded-xl shrink-0',
+                          sess.is_unofficial
+                            ? 'bg-crimson-100 text-crimson'
+                            : 'bg-emerald-100 text-emerald'
+                        )}
+                      >
+                        {sess.is_unofficial ? (
+                          <Monitor className="h-5 w-5" />
+                        ) : (
+                          <Smartphone className="h-5 w-5" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-0.5">
+                        <p className="font-semibold text-sm text-slate-900 truncate">
+                          {sess.device_name}
+                        </p>
+                        <p className="text-xs text-slate-600 truncate">
+                          {sess.city} • {sess.device_id}
+                        </p>
+                        {sess.created_at && (
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {new Date(sess.created_at).toLocaleString('en-IN')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      {sess.is_primary ? (
+                        <Badge variant="emerald" size="sm">
+                          <CheckCircle2 className="h-3 w-3 mr-1" /> Trusted
+                        </Badge>
+                      ) : (
+                        <>
+                          <Badge variant="crimson" size="sm">Unofficial Mobile</Badge>
+                          <Button
+                            variant="crimson"
+                            size="sm"
+                            disabled={revokingId === sess.session_id}
+                            className="shrink-0"
+                            onClick={() => handleRevokeAuthSession(sess.session_id, sess.device_name)}
+                          >
+                            {revokingId === sess.session_id ? 'Revoking...' : 'Revoke'}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+            )}
           </div>
         </section>
 
@@ -302,6 +445,26 @@ export default function ProfilePage() {
               <Button variant="ghost" size="sm">Manage</Button>
             </div>
           </div>
+        </section>
+
+        {/* Session Actions: Logout & Reset Demo */}
+        <section className="space-y-2.5 pt-1">
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full py-3 rounded-2xl bg-crimson-soft border border-crimson-border text-crimson font-semibold text-sm flex items-center justify-center gap-2 hover:bg-red-100/70 transition-colors"
+          >
+            <LogOut className="h-4 w-4" />
+            Logout
+          </button>
+          <button
+            type="button"
+            onClick={handleResetDemoSessions}
+            className="w-full py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-500 font-medium text-xs flex items-center justify-center gap-1.5 hover:bg-slate-50 transition-colors"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset Demo Sessions
+          </button>
         </section>
       </div>
     </div>
