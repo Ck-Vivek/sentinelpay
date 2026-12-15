@@ -16,6 +16,7 @@ import {
 import { useRouter } from 'next/navigation';
 import jsQR from 'jsqr';
 import { useAppStore } from '@/lib/store';
+import { cn } from '@/lib/utils';
 
 interface DecodedUpi {
   upi: string;
@@ -139,6 +140,7 @@ export default function ScanPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraCaptureInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lockRef = useRef(false);
@@ -227,32 +229,45 @@ export default function ScanPage() {
       return;
     }
 
-    let stream: MediaStream | null = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+    const constraintsList: MediaStreamConstraints[] = [
+      {
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
-      });
-    } catch {
+      },
+      { video: { facingMode: 'environment' }, audio: false },
+      { video: true, audio: false },
+    ];
+
+    let stream: MediaStream | null = null;
+    let lastError: unknown = null;
+
+    for (const constraints of constraintsList) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: false,
-        });
-      } catch {
-        setHasPermission(false);
-        setCameraError('Camera permission was dismissed or blocked.');
-        return;
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        break;
+      } catch (err) {
+        lastError = err;
       }
     }
 
-    streamRef.current = stream;
-    setHasPermission(true);
-
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
-      videoRef.current.play().catch(() => {});
+    if (!stream) {
+      setHasPermission(false);
+      const errName = (lastError as { name?: string })?.name || 'CameraError';
+      const errMsg = (lastError as { message?: string })?.message || 'Permission dismissed or blocked.';
+      setCameraError(`${errName}: ${errMsg}`);
+      return;
     }
+
+    streamRef.current = stream;
+
+    const video = videoRef.current;
+    if (video) {
+      video.setAttribute('playsinline', 'true');
+      video.muted = true;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+    }
+    setHasPermission(true);
 
     // Optional native BarcodeDetector if supported
     const BarcodeDetectorCtor = (
@@ -401,6 +416,15 @@ export default function ScanPage() {
         className="hidden"
         aria-label="Upload QR image from gallery"
       />
+      <input
+        ref={cameraCaptureInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handleGalleryUpload}
+        className="hidden"
+        aria-label="Take photo of QR with mobile camera"
+      />
 
       {/* Header */}
       <header className="px-5 py-3.5 flex items-center justify-between border-b border-white/10">
@@ -430,20 +454,22 @@ export default function ScanPage() {
       {/* Viewfinder */}
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-6">
         <div className="relative w-64 h-64 rounded-3xl bg-slate-900/90 border border-white/10 flex items-center justify-center overflow-hidden">
-          {hasPermission ? (
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-          ) : (
-            <div className="flex flex-col items-center gap-3 text-slate-300 px-5 text-center z-10">
-              <Camera className="h-10 w-10 text-slate-400" />
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
+            className={cn(
+              'absolute inset-0 w-full h-full object-cover transition-opacity duration-200',
+              hasPermission ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'
+            )}
+          />
+          {!hasPermission && (
+            <div className="flex flex-col items-center gap-2.5 text-slate-300 px-5 text-center z-10">
+              <Camera className="h-9 w-9 text-slate-400" />
               <p className="text-xs text-slate-300 leading-relaxed">
-                {cameraError || 'Tap below to enable rear camera'}
+                Tap below to enable rear camera
               </p>
               <button
                 type="button"
@@ -453,6 +479,11 @@ export default function ScanPage() {
                 <RefreshCw className="h-3.5 w-3.5" />
                 Enable / Retry Camera
               </button>
+              {cameraError && (
+                <p className="text-[10px] font-mono text-slate-400 break-words max-w-[220px]">
+                  {cameraError}
+                </p>
+              )}
             </div>
           )}
 
@@ -521,8 +552,16 @@ export default function ScanPage() {
           </div>
         )}
 
-        {/* Upload QR from Gallery */}
+        {/* Camera Photo Capture + Upload QR from Gallery */}
         <div className="mt-6 w-full space-y-2.5">
+          <button
+            type="button"
+            onClick={() => cameraCaptureInputRef.current?.click()}
+            className="w-full py-3.5 rounded-2xl bg-emerald hover:bg-emerald/90 text-sm font-semibold text-white flex items-center justify-center gap-2 transition-colors shadow-lg shadow-emerald/25"
+          >
+            <Camera className="h-4 w-4" />
+            Take Photo of QR (Mobile Camera)
+          </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
