@@ -124,7 +124,7 @@ export default function GuardPage() {
             name: tx.recipient_name,
             reason:
               tx.risk_reasons?.[0] ||
-              'Blocked by SentinelPay pre-settlement AI engine',
+              'Blocked automatically because this payment looked like a scam.',
             blockedAt: tx.created_at,
           });
         }
@@ -361,7 +361,7 @@ export default function GuardPage() {
                   Unofficial Mobile Login
                 </p>
                 <p className="text-xs text-slate-700 leading-relaxed">
-                  Account accessed from unofficial mobile device using leaked credentials
+                  Someone logged into your account from an unrecognized phone using your email and password.
                 </p>
               </div>
             </div>
@@ -409,7 +409,7 @@ export default function GuardPage() {
                         AI Flag Reason
                       </p>
                       <p className="text-xs text-slate-700 leading-relaxed">
-                        {tx.risk_reasons?.join(' • ') || 'Anomalous transaction pattern detected before settlement'}
+                        {tx.risk_reasons?.join(' • ') || 'Unusual payment activity detected before money left your account.'}
                       </p>
                     </div>
                   </div>

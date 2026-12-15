@@ -563,7 +563,7 @@ def auth_login(req: AuthLoginRequest, db: Session = Depends(get_db)):
         flag_reason = (
             ""
             if is_primary
-            else f"Credential login from unofficial/unrecognized mobile device ({req.device_name}) — possible credential leak"
+            else "Someone logged into your account from an unrecognized phone using your email and password."
         )
         session = AuthSession(
             session_id=f"sess-{uuid.uuid4().hex[:10]}",
@@ -634,7 +634,7 @@ def get_auth_sessions(
             "status": "Revoked & Blocked" if s.status == "REVOKED" else "Active Unofficial Session",
             "is_revoked": s.status == "REVOKED",
             "reason": s.flag_reason
-            or "Account accessed from unofficial mobile device using leaked credentials",
+            or "Someone logged into your account from an unrecognized phone using your email and password.",
             "created_at": s.created_at.isoformat() if s.created_at else None,
         }
         for s in sessions

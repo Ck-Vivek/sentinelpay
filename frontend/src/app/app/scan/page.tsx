@@ -71,7 +71,7 @@ function verifyUpiQrPayload(raw: string): QrVerificationResult {
         valid: false,
         suspicious: true,
         payload: { upi: pa || 'unknown@invalid', name: 'Unknown Payee' },
-        reason: 'Invalid or tampered VPA handle structure detected.',
+        reason: 'This QR code has a broken or altered payment ID.',
       };
     }
 
@@ -96,7 +96,7 @@ function verifyUpiQrPayload(raw: string): QrVerificationResult {
         valid: true,
         suspicious: true,
         payload: { upi: pa, name: decodedName, amount: am },
-        reason: `Phishing / scam keyword "${matchedKeyword}" detected in UPI handle (${pa}).`,
+        reason: `This QR code uses a fake '${matchedKeyword}' scam ID that tries to take money instead of sending it.`,
       };
     }
 
@@ -105,7 +105,7 @@ function verifyUpiQrPayload(raw: string): QrVerificationResult {
         valid: true,
         suspicious: true,
         payload: { upi: pa, name: decodedName, amount: am },
-        reason: `Anomalous randomized VPA handle (${pa}) flagged by AI QR Shield.`,
+        reason: `This QR code uses an unusual random payment ID (${pa}) that looks like a scam.`,
       };
     }
 
@@ -114,7 +114,7 @@ function verifyUpiQrPayload(raw: string): QrVerificationResult {
         valid: true,
         suspicious: true,
         payload: { upi: pa, name: decodedName, amount: am },
-        reason: `Tampered or out-of-bounds QR amount parameter (am=${am}).`,
+        reason: `This QR code has an unusually high or altered payment amount (₹${am}).`,
       };
     }
 

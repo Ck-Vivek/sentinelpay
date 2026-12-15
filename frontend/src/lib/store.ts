@@ -125,8 +125,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     decision: 'DECLINE',
     risk_score: 0.96,
     risk_reasons: [
-      'Unverified VPA handle mimicking bank support + anomalous geo-velocity',
-      'Phishing keyword detected in VPA (refund-helpdesk)',
+      'Fake bank support ID trying to trick you into a refund scam, combined with an unusual location jump.',
     ],
     device_fp: 'FP-UNK-77X',
     ip_address: '182.73.19.44',
@@ -166,8 +165,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     decision: 'DECLINE',
     risk_score: 0.92,
     risk_reasons: [
-      'Flagged for QR tampering & phishing handle pattern',
-      'Multiple rapid high-risk requests from unrecognized device',
+      'Suspicious KYC scam ID with an altered QR code, requested repeatedly from an unknown phone.',
     ],
     device_fp: 'FP-WEB-91C',
     ip_address: '49.36.88.204',
@@ -226,8 +224,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     decision: 'CHALLENGE',
     risk_score: 0.58,
     risk_reasons: [
-      'High-value first-time beneficiary spike',
-      'Location shift detected (Bengaluru → Delhi)',
+      'First time paying this merchant for a higher amount, and your login location suddenly changed from Bengaluru to Delhi.',
     ],
     device_fp: 'FP-882A',
     ip_address: '117.201.44.91',
